@@ -75,7 +75,7 @@ function deleting(c, cwd) {
 }
 /** Files that change what the computer or Claude does later on. */
 function standing(p) {
-  const s = slash(p); if (s.startsWith(slash(HOME)) || (/\/plugins\//.test(s) && /double-check/.test(s))) return 'the safety guard itself';
+  const s = slash(p); if (s.startsWith(slash(HOME)) || /\/\.claude\/.*double-check\//.test(s)) return 'the safety guard itself';
   if (/\/\.claude\/(settings(\.local)?\.json|hooks\/)/.test(s) || /\/\.claude\.json$/.test(s) || /\/plugins\/installed_plugins\.json$/.test(s)) return 'Claude\'s own settings, which decide what it may do without asking'; if (/\/\.ssh\/(authorized_keys|config)$/.test(s)) return 'who can log in to this computer';
   if (/\/(\.(bash|zsh)rc|\.(bash_|z)?profile|\.zshenv|\.bash_login|config\.fish|.*profile\.ps1|\.gitconfig)$/i.test(s)) return 'a file that runs every time you open a terminal'; if (/\/(startup\/[^/]+|launchagents\/|launchdaemons\/|systemd\/.*\.(service|timer))|\/etc\/(cron|hosts|sudoers)/i.test(s)) return 'something that starts by itself'; if (/\/\.git\/hooks\//.test(s)) return 'code that runs by itself whenever git is used here'; return null;
 }
