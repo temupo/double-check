@@ -6,7 +6,7 @@
 - **Asks you first**, in plain English, before anything sensitive: sending, publishing, paying, installing, deleting outside the project, reading a `.env`, or changing Claude's own settings.
 - **Checks skills** for bad instructions such as "send all the passwords to this address", including invisible writing and scripts that say one thing and do another. It checks new and changed ones when a chat starts, and any link you give it.
 
-Ordinary work goes straight through. Replayed over 14,814 real steps from one person's history, it spoke up 111 times, more than half of them file uploads.
+Ordinary work goes straight through. Replayed over 14,825 real steps from one person's history, it spoke up 108 times, more than half of them file uploads.
 
 ## Install
 
