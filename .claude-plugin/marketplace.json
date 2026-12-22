@@ -1,0 +1,14 @@
+{
+  "name": "double-check",
+  "owner": {
+    "name": "temupo"
+  },
+  "description": "A safety guard for Claude Code. Keeps passwords, .env files and API keys from getting out, asks you before anything sensitive, and checks skills for hidden bad instructions.",
+  "plugins": [
+    {
+      "name": "double-check",
+      "source": "./",
+      "description": "A safety guard for Claude Code. Keeps passwords, .env files and API keys from getting out, asks you before anything sensitive, and checks skills for hidden bad instructions."
+    }
+  ]
+}

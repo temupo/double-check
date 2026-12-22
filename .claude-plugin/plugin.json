@@ -1,0 +1,10 @@
+{
+  "name": "double-check",
+  "version": "1.0.0",
+  "description": "A safety guard for Claude Code. Keeps passwords, .env files and API keys from getting out, asks you before anything sensitive, and checks skills for hidden bad instructions.",
+  "author": { "name": "temupo" },
+  "homepage": "https://github.com/temupo/double-check",
+  "repository": "https://github.com/temupo/double-check",
+  "license": "MIT",
+  "keywords": ["security", "safety", "secrets", "guardrails", "prompt-injection", "hooks"]
+}
