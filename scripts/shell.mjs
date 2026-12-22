@@ -136,12 +136,15 @@ function expand(text, vars, ps, cwd) {
     if (/^(env:)?(temp|tmp|tmpdir)$/i.test(k)) return os.tmpdir();
     if (/^(env:)?appdata$/i.test(k)) return path.join(os.homedir(), 'AppData', 'Roaming');
     if (/^(env:)?localappdata$/i.test(k)) return path.join(os.homedir(), 'AppData', 'Local');
+    if (k === '_') return undefined;
+    // Other settings only when they are plainly a folder, so a key is never copied into a message.
+    const v = process.env[k.replace(/^env:/i, '')]; if (v && /^([a-z]:[\\/]|\/)[^;:]*$/i.test(v) && !/token|secret|key|pass/i.test(k)) return v;
     return undefined;
   };
   // Leave anything inside $( ) alone: it is read as a command of its own.
   let out = '', i = 0;
   while (i < text.length) {
-    if (text[i] === '$' && text[i + 1] === '(') { const e = closeOf(text, i + 1, ps); out += text.slice(i, e + 1); i = e + 1; continue; }
+    if (text[i] === '$' && text[i + 1] === '(') { const e = closeOf(text, i + 1, ps), t = text.slice(i, e + 1); out += /^\$\(\s*(pwd|get-location)\s*\)$/i.test(t) ? cwd : t; i = e + 1; continue; }
     const m = text[i] === '$' && /^\$(?:\{([\w:]+)(?::?[-+?][^}]*)?\}|((?:env:|global:|script:)?\w+))/i.exec(text.slice(i, i + 200));
     if (m) { out += get((m[1] ?? m[2]).replace(/^(global|script):/i, '')) ?? m[0]; i += m[0].length; } else { const e = text.indexOf('$', i + 1); out += text.slice(i, e < 0 ? undefined : e); i = e < 0 ? text.length : e; }
   }
@@ -156,6 +159,9 @@ export function braces(s, room = 64) {
 /** Turns simple PowerShell path and text joining into plain text first. */
 function tidyPs(s) {
   const A = `("[^"\\n]*"|'[^'\\n]*'|[^\\s()'";|]+)`, bare = (x) => x.replace(/^["']|["']$/g, ''), join = new RegExp(`(\\()?[ \\t]*\\bjoin-path[ \\t]+(?:-path[ \\t]+)?${A}[ \\t]+(?:-childpath[ \\t]+)?${A}([ \\t]*\\))?`, 'gi');
+  for (let i = 0; i < 4 && /join-path/i.test(s); i++) s = s.replace(join, (m, o, a, b, z) => (o && !z ? '(' : ' ') + `"${bare(a)}\\${bare(b)}"` + (z && !o ? ')' : ''));
+  const spots = { mydocuments: 'Documents', desktop: 'Desktop', desktopdirectory: 'Desktop', userprofile: '', applicationdata: 'AppData/Roaming', localapplicationdata: 'AppData/Local', startup: 'AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup' };
+  s = s.replace(/\(?\[(?:System\.)?Environment\]::GetFolderPath\(\s*['"](\w+)['"]\s*\)\)?/gi, (m, k) => (k.toLowerCase() in spots ? '"' + path.join(os.homedir(), spots[k.toLowerCase()]) + '"' : m));
   for (let i = 0; i < 4 && /join-path/i.test(s); i++) s = s.replace(join, (m, o, a, b, z) => (o && !z ? '(' : ' ') + `"${bare(a)}\\${bare(b)}"` + (z && !o ? ')' : ''));
   for (let i = 0; i < 12; i++) { const t = s.replace(/'([^'"\n]{0,200})'[ \t]{0,9}\+[ \t]{0,9}'([^'"\n]{0,200})'/g, "'$1$2'").replace(/"([^'"\n]{0,200})"[ \t]{0,9}\+[ \t]{0,9}"([^'"\n]{0,200})"/g, '"$1$2"'); if (t === s) break; s = t; }
   s = s.replace(/\([ \t]{0,9}('[^'\n]{0,200}'|"[^"\n]{0,200}")[ \t]{0,9}\)/g, ' $1 ');

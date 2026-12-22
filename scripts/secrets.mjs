@@ -13,17 +13,19 @@ export const plain = (p) => { const L = String(p ?? '').slice(0, 5000).replace(/
 export function secretFile(p) {
   const s = plain(p), b = s.split('/').pop(), deep = (what) => ({ what, deep: true }), hold = (what) => ({ what });
   if (!b || /\.(example|sample|template|dist|defaults?|schema)$/.test(b) || /\.pub$/.test(b)) return null;
-  if (/^\.env(rc|[.~_-].*|~)?$/.test(b) || /^[\w-]+\.env(\.(bak|old|local|backup|orig))?$/.test(b) || /^\.dev\.vars/.test(b)) return hold(`${b} (usually holds passwords and API keys)`);
+  if (/^\.env(rc|[.~_-].*|~)?$/.test(b) || /^[\w-]+\.env(\.(bak|old|local|backup|orig))?$/.test(b) || /^\.dev\.vars/.test(b) || /^env~\d$|^env\.(production|prod|local|staging|development)$/.test(b)) return hold(`${b} (usually holds passwords and API keys)`);
   if (/(^|\/)\.ssh(\/|$)/.test(s) && !/^(known_hosts(\.old)?|config|authorized_keys)$/.test(b)) return deep('your SSH keys');
   if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(b)) return deep(`${b} (a private SSH key)`);
   if (/(^|\/)(\.aws(\/credentials|\/sso|$)|\.config\/gcloud|\.azure|\.kube(\/config|$)|\.docker\/config\.json|\.gnupg|\.config\/gh|\.config\/op|\.password-store)(\/|$)/.test(s) || /^(application_default_credentials\.json|credentials\.tfrc\.json|\.vault-token|rclone\.conf|\.boto|\.s3cfg)$/.test(b)) return deep('your cloud login');
+  if (/^(process|import\.meta|config|cfg|this|self|ctx|c|app|settings|options|opts)\.env$/.test(b) && !/[a-z]:\/|^\/|^\.\//.test(s.slice(0, -b.length))) return null;
+  if (/^(state\.vscdb|appsettings\.(production|staging)\.json)$/.test(b)) return hold(`${b} (can hold a login)`); if (/\/messages\/chat\.db$/.test(s)) return hold('your private messages');
   if (/^(\.npmrc|\.pypirc|\.my\.cnf|\.htpasswd|wp-config\.php|local\.settings\.json|\.claude\.json)$/.test(b) || /\/\.m2\/settings\.xml$/.test(s)) return hold(`${b} (can hold a login)`);
-  if (/^(\.netrc|_netrc|\.pgpass|\.git-credentials|\.credentials\.json)$/.test(b) || /\/(gh|github cli)(\/hosts\.yml)?$/.test(s)) return deep(`${b} (saved logins)`);
-  if (/\/(user data|firefox\/profiles|firefox)(\/(default|profile \d+|[\w]+\.default[\w-]*))?$/.test(s) || /\/(user data|firefox\/profiles|chrome|chromium|brave-browser|edge)\/.*(login data|cookies|web data|local state|network|local storage|session storage)/.test(s) || /^(login data.*|logins\.json|key[34]\.db|cookies\.sqlite|cookies\.binarycookies)$/.test(b)) return deep('the passwords and logins saved in your browser');
+  if (/^(\.netrc|_netrc|\.pgpass|\.git-credentials|\.credentials\.json)$/.test(b) || /\/(\.config\/gh|roaming\/github cli)(\/hosts\.yml)?$/.test(s)) return deep(`${b} (saved logins)`);
+  if (/\/(user data|firefox\/profiles|firefox)(\/(default|profile \d+|[\w]+\.default[\w-]*))?$/.test(s) || /\/(user data|firefox\/profiles|chrome|chromium|brave-browser|edge)\/.*(login data|cookies|web data|local state|network|local storage|session storage|history)/.test(s) || /^(login data.*|logins\.json|key[34]\.db|cookies\.sqlite|cookies\.binarycookies)$/.test(b)) return deep('the passwords and logins saved in your browser');
   if (/^(wallet\.dat|.*seed[-_ ]?phrase.*)$/.test(b) || /\/(exodus|electrum\/wallets|metamask|atomic\/local storage)(\/|$)/.test(s)) return deep('a crypto wallet');
   if (/\/(keychains|microsoft\/credentials|microsoft\/protect|microsoft\/vault)(\/|$)/.test(s) || /^(\/|[a-z]:\/)etc\/shadow$/.test(s) || /^([a-z]:)?\/proc\/[^/]+\/environ$/.test(s) || /\/system32\/config\/(sam|security|system)$/.test(s)) return deep('passwords saved by your computer');
-  if (/\.(kdbx|p12|pfx|ppk|jks|keystore)$/.test(b) || (/\.(pem|key)$/.test(b) && !/(^|\/)(fixtures?|locales?|translations?|i18n|testdata)\//.test(s) && !/(^|[-_.])(ca|cert|chain|fullchain|public|pub|cacert)([-_.]|\d|$)/.test(b))) return hold(`${b} (a private key)`);
-  if (/^(secrets?|credentials?)(\.(json|ya?ml|toml|txt|ini))?$/.test(b) || /^(service[-_]?account|firebase-adminsdk).*\.json$/.test(b) || /\.(tfvars|tfstate)$/.test(b) || /^passwords?\.(txt|csv|json|xlsx?|md|docx?)$/.test(b)) return hold(`${b} (looks like saved secrets)`);
+  if (/^(e|ev|evt|event|k|x|o|t|i|it|item|entry|row|node|opts?|props?)\.key$|[[\]()].*\.key$/.test(b)) return null; if (/\.(kdbx|p12|pfx|ppk|jks|keystore)$/.test(b) || (/\.(pem|key)$/.test(b) && !/(^|\/)(fixtures?|locales?|translations?|i18n|testdata)\//.test(s) && !/(^|[-_.])(ca|cert|chain|fullchain|public|pub|cacert)([-_.]|\d|$)/.test(b))) return hold(`${b} (a private key)`);
+  if (/^(secrets?|credentials?)\.(json|ya?ml|toml|txt|ini)$/.test(b) || /^(service[-_]?account|firebase-adminsdk).*\.json$/.test(b) || /\.(tfvars|tfstate)$/.test(b) || /^passwords?\.(txt|csv|json|xlsx?|md|docx?)$/.test(b)) return hold(`${b} (looks like saved secrets)`);
   return null;
 }
 
