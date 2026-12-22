@@ -103,6 +103,8 @@ function expand(text, vars, ps) {
 
 /** Turn a command string into [{ argv, redirects, bodies, cwd, background }]. */
 export function parseCommands(command, { ps = false, cwd = process.cwd() } = {}) {
+  // Work out simple Join-Path calls first, so "a folder plus a name" reads as one path.
+  if (ps && /join-path/i.test(command)) { const A = `("[^"\\n]*"|'[^'\\n]*'|[^\\s()'";|]+)`, bare = (x) => x.replace(/^["']|["']$/g, ''), re = new RegExp(`(\\()?\\s*\\bjoin-path\\s+(?:-path\\s+)?${A}\\s+(?:-childpath\\s+)?${A}(\\s*\\))?`, 'gi'); for (let i = 0; i < 4 && /join-path/i.test(command); i++) command = String(command).replace(re, (m, o, a, b, z) => (o && !z ? '(' : ' ') + `"${bare(a)}\\${bare(b)}"` + (z && !o ? ')' : '')); }
   const { src, bodies } = liftBodies(String(command ?? ''), ps);
   const vars = {};
   const out = [];
@@ -133,7 +135,7 @@ export function parseCommands(command, { ps = false, cwd = process.cwd() } = {})
       const m = /^\$(\w+)$/.exec(words[0]?.parts?.map((p) => p.t).join('') ?? '');
       if (m && words[1]?.parts?.[0]?.t === '=') {
         const rest = argv.slice(2);
-        if (rest.length === 1) { vars[m[1].toLowerCase()] = rest[0]; continue; }
+        if (rest.length === 1 && !/^[a-z]+-[a-z]+$/i.test(rest[0])) { vars[m[1].toLowerCase()] = rest[0]; continue; }
         argv.splice(0, 2); // $x = some-command ...
       }
     } else {

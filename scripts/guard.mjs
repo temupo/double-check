@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseCommands, resolvePath } from './shell.mjs';
-import { HOME, secretFile, secretWord, secretsIn } from './secrets.mjs';
+import { HOME, print, secretFile, secretWord, secretsIn } from './secrets.mjs';
 import { commitScan, filesScan, git, pushScan, treeScan } from './outgoing.mjs';
+import { afterTool, beforePrompt, cardIn, known, level, personalIn, LEVELS, lineRules } from './more.mjs';
 import { approve, isApproved, skillFolder, vet } from './vet.mjs';
 
 const slash = (p) => String(p ?? '').replace(/\\/g, '/'), base = (p) => slash(p).split('/').pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, '');
@@ -28,6 +29,9 @@ export function flatten(command, opt, depth = 0) {
     for (const a of [...c.argv, ...c.redirects.map((r) => r.target)]) { for (const s of subs(a)) sub(s); }
     if (/^(bash|sh|zsh|dash|cmd|pwsh|powershell)$/.test(v) && i > 0 && c.argv[i + 1]) sub(/^(cmd|pwsh|powershell)$/.test(v) ? c.argv.slice(i + 1).join(' ') : c.argv[i + 1], /^(cmd|pwsh|powershell)$/.test(v));
     if (/^(bash|sh|zsh|dash|pwsh|powershell)$/.test(v)) for (const b of c.bodies) sub(b, /^p/.test(v));
+    const file = /^(bash|sh|zsh|dash|source|\.|pwsh|powershell)$/.test(v) ? c.argv.slice(1).find((a) => /\.(sh|bash|zsh|ps1)$/i.test(a)) ?? (/^(source|\.|bash|sh)$/.test(v) && c.argv[1] && !c.argv[1].startsWith('-') ? c.argv[1] : null) : /\.(sh|bash|zsh|ps1)$/i.test(c.argv[0] ?? '') ? c.argv[0] : null;
+    if (file && !secretFile(file)) { const p = resolvePath(file, c.cwd); try { if (p && fs.statSync(p).size < 2e5) sub(fs.readFileSync(p, 'utf8'), /\.ps1$/i.test(file)); } catch { /* not there yet */ } }
+    if (/^(npm|pnpm|yarn|bun)$/.test(v)) { const k = /^(run|run-script)$/.test(c.argv[1] ?? '') ? c.argv[2] : /^(test|start|stop|restart)$/.test(c.argv[1] ?? '') || v !== 'npm' ? c.argv[1] : null; if (k) try { const s = JSON.parse(fs.readFileSync(path.join(c.cwd, 'package.json'), 'utf8')).scripts ?? {}; for (const n of ['pre' + k, k, 'post' + k]) if (typeof s[n] === 'string') sub(s[n], false); } catch { /* no package.json */ } }
     if (/^(eval|iex|invoke-expression)$/.test(v)) sub(c.argv.slice(1).join(' '));
     if (v === 'xargs') { const k = c.argv.findIndex((a, n) => n > 0 && !a.startsWith('-') && !/^\d+$|^\{\}$/.test(a)); if (k > 0) sub(c.argv.slice(k).join(' ')); }
   }
@@ -66,7 +70,7 @@ function deleting(c, cwd) {
   const deep = (v === 'rm' && a.some((x) => /^-[a-zA-Z]*[rR]|^--recursive/.test(x))) || (/^(remove-item|ri|del|erase|rd|rmdir|rm)$/.test(v) && /(^|\s)(-r|-rec\w*|\/s)\b/i.test(t)); if (!deep) return null;
   const home = path.resolve(os.homedir());
   for (const x of a.filter((q, n) => !/^-/.test(q) && !/^\/[sqf]$/i.test(q) && !/^-(erroraction|ea|warningaction|include|exclude|filter)$/i.test(a[n - 1] ?? ''))) {
-    const clean = x.replace(/[\\/]?\*+$/, '') || (x.startsWith('/') ? '/' : '.'), p = resolvePath(clean, c.cwd); if (!p) return ['ask', `This deletes a folder whose name I cannot work out (${x.slice(0, 80)}). If that name turns out empty, it could delete far more than intended.`];
+    const clean = x.replace(/[\\/]?\*+$/, '') || (x.startsWith('/') ? '/' : '.'), p = /^[a-z]+-[a-z]+$/i.test(clean) && c.ps ? null : resolvePath(clean, c.cwd); if (!p) return ['ask', `This deletes a folder whose name I cannot work out (${x.slice(0, 80)}). If that name turns out empty, it could delete far more than intended.`];
     const inside = (kid, top) => { const r = path.relative(top, kid); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
     if (path.parse(p).root === p || inside(home, p) || /^((?:[A-Z]:)?[\\/](usr|etc|bin|var|home|System|Library)|\/Users|[A-Z]:\\(Windows|Users|Program Files( \(x86\))?))$/i.test(p)) return ['deny', `This would delete ${p === home ? 'your whole home folder' : p}.`];
     if (!inside(p, cwd) && !inside(p, os.tmpdir()) && !/[\\/]te?mp[\\/]/i.test(p)) return ['ask', `This deletes ${p}, which is outside this project. It does not go to the recycle bin.`]; if (p === path.resolve(cwd) || /[\\/]\.git$/.test(p)) return ['ask', `This deletes ${p === path.resolve(cwd) ? 'this whole project folder' : 'the project\'s saved history (.git)'}. It does not go to the recycle bin.`];
@@ -75,7 +79,7 @@ function deleting(c, cwd) {
 }
 /** Files that change what the computer or Claude does later on. */
 function standing(p) {
-  const s = slash(p); if (s.startsWith(slash(HOME)) || /\/\.claude\/.*double-check\//.test(s)) return 'the safety guard itself';
+  const s = slash(p); if (s.startsWith(slash(HOME)) || s.startsWith(slash(path.join(os.tmpdir(), 'double-check')) + '/') || /\/\.claude\/.*double-check\//.test(s)) return 'the safety guard itself';
   if (/\/\.claude\/(settings(\.local)?\.json|hooks\/)/.test(s) || /\/\.claude\.json$/.test(s) || /\/plugins\/installed_plugins\.json$/.test(s)) return 'Claude\'s own settings, which decide what it may do without asking'; if (/\/\.ssh\/(authorized_keys|config)$/.test(s)) return 'who can log in to this computer';
   if (/\/(\.(bash|zsh)rc|\.(bash_|z)?profile|\.zshenv|\.bash_login|config\.fish|.*profile\.ps1|\.gitconfig)$/i.test(s)) return 'a file that runs every time you open a terminal'; if (/\/(startup\/[^/]+|launchagents\/|launchdaemons\/|systemd\/.*\.(service|timer))|\/etc\/(cron|hosts|sudoers)/i.test(s)) return 'something that starts by itself'; if (/\/\.git\/hooks\//.test(s)) return 'code that runs by itself whenever git is used here'; return null;
 }
@@ -86,17 +90,30 @@ const KEYVAR = /\$(?:env:|\{(?:env:)?)?(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?
 /** Would this search show lines out of a private file? */
 function searchShows(pattern, dir, flags = '') { let re; try { re = new RegExp(pattern, flags); } catch { return null; } try { for (const n of fs.readdirSync(dir)) { const s = secretFile(n); if (!s) continue; const p = path.join(dir, n), st = fs.statSync(p); if (st.isFile() && st.size < 1e6 && fs.readFileSync(p, 'utf8').split('\n').some((l) => l.trim() && re.test(l))) return s; } } catch { /* no such folder */ } return null; }
 
+/** Every file and folder a request names, so what is inside can be read before it goes online. */
+function namedFiles(v, cwd, out = [], depth = 0) { if (depth > 8 || out.length > 300) return out; if (typeof v === 'string') { if (v.length < 500 && !/\n/.test(v) && /[\\/.]/.test(v) && !/^[a-z][\w+.-]+:\/\//i.test(v)) { const p = resolvePath(v, cwd); try { const s = p && fs.statSync(p); if (s && (s.isFile() || s.isDirectory()) && path.parse(p).root !== p) out.push([p, s.isDirectory()]); } catch { /* not a file */ } } } else if (v && typeof v === 'object') for (const x of Object.values(v)) namedFiles(x, cwd, out, depth + 1); return out; }
+const personal = (files, text = '') => { const got = new Set(personalIn(text)); for (const p of files) { try { if (fs.statSync(p).size < 2e6) { const b = fs.readFileSync(p); if (!b.subarray(0, 4000).includes(0)) for (const x of personalIn(b.toString('utf8'))) got.add(x); } } catch { /* unreadable */ } } return got.size ? ` It includes ${list([...got], 5)}. Make sure you want that public.` : ''; };
+
 export function judge(input, state = {}) {
+  const strict = (state.level ?? level()) === 'strict';
   const name = input.tool_name ?? '', t = input.tool_input ?? {}, cwd = input.cwd || process.cwd(), asks = []; let deny = null;
   const ask = (s) => { if (!asks.includes(s)) asks.push(s); }, no = (s) => { deny ??= s; }, opened = state.opened ?? [];
   const taint = () => (opened.length ? ` Earlier in this chat Claude opened ${list(opened)}, so check that nothing from there is in it.` : ''), saw = (w) => { (state.now ??= []).push(w); };
   const scanned = (r, verb) => { if (r.found.length) no(`This would ${verb} ${spots(r.found)}. Take it out first (put keys in a .env file and add .env to .gitignore). If it was already committed, it is still in the history, and a real key should also be replaced. If this is a false alarm, the person can add its dc- code to ${slash(path.join(HOME, 'allow.txt'))} themselves.`); else if (r.big) ask(`This would ${verb} more than I could finish checking for passwords and keys.`); };
   const look = (p) => { const f = secretFile(p); if (!f) return; if (f.deep) no(`This would open ${f.what}. No project needs that.`); else ask(`Claude wants to read ${f.what}. Its contents would become part of this chat.`); saw(f.what.replace(/ \(.*/, '')); };
 
+  if ((/^mcp__/.test(name) && /send|publish|upload|post|share|create|update|edit|write|deploy|reply|copy/i.test(name.split('__').pop())) || /^(Artifact|SendUserFile|SendMessage)$/.test(name)) { const F = namedFiles(t, cwd); for (const [p, dir] of F.slice(0, 40)) scanned(dir ? treeScan(p) : filesScan(path.dirname(p), [path.basename(p)]), 'put online'); if (!deny && /publish|upload|post|share|Artifact|edit_version/i.test(name)) { const extra = personal(F.filter(([, d]) => !d).map(([p]) => p), JSON.stringify(Object.fromEntries(Object.entries(t).filter(([k]) => !/^(files|file_path|path|paths)$/.test(k)))).replace(/\\n/g, ' ')); if (extra || name === 'Artifact') ask(`This puts something online.${extra}`); } }
+  if (/^mcp__/.test(name) && typeof t.command === 'string' && t.command.length > 1) for (const n of ['PowerShell', 'Bash']) { const r = judge({ ...input, tool_name: n, tool_input: { command: t.command } }, state); if (r) (r.decision === 'deny' ? no : ask)(r.reason); }
   if (/^(Bash|PowerShell|Monitor)$/.test(name)) {
     const raw = String(t.command ?? ''), command = raw.length > 200000 ? raw.slice(0, 200000) : raw, ps = name === 'PowerShell', C = flatten(command, { ps, cwd }); const lines = C.map((c) => [c.verb, ...c.argv.slice(1)].join(' ')).join('\n');
     const sends = C.map((c) => [c, sending(c)]).filter(([, s]) => s), up = sends.filter(([, s]) => s.up || s.pipe), adding = C.some((c) => c.verb === 'git' && /^(add|stage)$/.test(sub(c)));
     const reads = []; for (const c of C) { if (/^(echo|printf|write-output|write-host)$/.test(c.verb)) continue; const files = [...c.argv.slice(1).filter((a) => !/^(-m|--message)/.test(a)), ...c.redirects.filter((r) => r.input).map((r) => r.target)]; if (/grep$|^(rg|ag|sls|select-string|findstr|sed|awk|jq|yq)$/.test(c.verb) && !/(^|\s)(-e|-f|--regexp|-Path)\b/i.test(c.argv.join(' '))) files.splice(files.findIndex((x) => !x.startsWith('-')), 1); const msg = c.verb === 'git' ? [] : /^docker|^podman/.test(c.verb) ? files.map((x) => x.replace(/^([A-Za-z]:)?([^:]+):.*$/, '$1$2')) : files; for (const w of msg) { const whole = w.length < 300 && !/\s/.test(w.trim()) || /[\\/]/.test(w) && w.length < 200 ? secretWord(resolvePath(w.replace(/^(--?[\w-]+=|[\w-]*=(?=@))?@?/, ''), c.cwd) ?? w) : null; if (whole) reads.push([c, w, whole]); } }
+    lineRules(lines, no, ask, strict);
+    if (cardIn(raw) && up.length) no('This would send a card number.');
+    if (strict) {
+      for (const [, s] of sends) for (const h of String(s.to).split(', ')) if (/\./.test(h) && !known(h) && !(state.ok ?? []).includes(h)) { ask(`This contacts ${h}, a website that has not come up in this chat.`); (state.wait ??= []).push(h); }
+      for (const c of C) { if (/^(npx|bunx|pnpx|uvx|dlx)$/.test(c.verb) || (/^(pnpm|yarn)$/.test(c.verb) && c.argv[1] === 'dlx')) { const p = c.argv.slice(1).find((a) => !a.startsWith('-') && a !== 'dlx'), n = p?.replace(/(?!^)@.*$/, ''); if (n && !fs.existsSync(path.join(c.cwd, 'node_modules', n)) && !fs.existsSync(path.join(c.cwd, 'node_modules', '.bin', n)) && !(state.ok ?? []).includes('npx ' + n)) { ask(`This downloads and runs ${n} from the internet.`); (state.wait ??= []).push('npx ' + n); } } if (c.verb === 'git' && sub(c) === 'push' && !(state.ok ?? []).includes('push ' + c.cwd)) { ask('This uploads the project.'); (state.wait ??= []).push('push ' + c.cwd); } if (/(^|\s)sudo\s/.test(raw) || c.verb === 'runas') ask('This uses full control of your computer (administrator).'); }
+    }
     // 1. A secret on its way out.
     for (const [c, w, f] of reads) {
       if (/^(--env-file|--env|-i)(=|$)/.test(w) || (/^(ssh|scp|sftp|rsync)$/.test(c.verb) && c.argv[c.argv.indexOf(w) - 1] === '-i') || c.argv[c.argv.indexOf(w) - 1] === '--env-file') continue;
@@ -140,7 +157,7 @@ export function judge(input, state = {}) {
       if (s === 'push') { scanned(pushScan(at, rest.some((x) => /^--(all|mirror|tags)$/.test(x)) || rest.filter((x) => !x.startsWith('-')).length > 1), 'upload'); if (rest.some((x) => /^(-f|--force.*|--mirror|--delete|-d)$|^\+/.test(x))) ask('This overwrites or deletes work that is already online.'); }
       if (/^(remote)$/.test(s) && /^(add|set-url)$/.test(rest[0] ?? '') ) state.remote = rest.at(-1); if (s === 'config' && /hookspath|sshcommand|alias\.|credential\.|fsmonitor/i.test(rest.join(' ')) && rest.length > 1 && !/^--get|^--list/.test(rest[0])) ask('This changes git so it can run other programs or handle your login differently.');
       if ((s === 'reset' && rest.includes('--hard')) || (s === 'clean' && /f/.test(rest.filter((x) => /^-/.test(x)).join('')) && !rest.some((x) => /^(-\w*n|--dry-run)/.test(x)))) { const n = git(at, 'status', '--porcelain').out.split('\n').filter(Boolean).length; if (n) ask(`This throws away unsaved work: ${n} changed file${n > 1 ? 's' : ''}.`); }
-      const p = publishing(c); if (p) { if (p.git) { const all = commitScan(at, true); scanned({ found: [...pushScan(at, true).found, ...all.found], big: all.big }, 'upload'); } if (p.files) scanned(filesScan(at, p.files), 'upload'); if (p.tree) { const T = treeScan(at), ig = new Set(git(at, 'ls-files', '-o', '-i', '--exclude-standard', '-z').out.split('\0')); scanned({ ...T, found: T.found.filter((f) => !ig.has(f.file)) }, 'upload'); } if (p.what) ask(`This would ${p.what}.`); }
+      const p = publishing(c); if (p) { if (p.git) { const all = commitScan(at, true); scanned({ found: [...pushScan(at, true).found, ...all.found], big: all.big }, 'upload'); } if (p.files) scanned(filesScan(at, p.files), 'upload'); if (p.tree) { const T = treeScan(at), ig = new Set(git(at, 'ls-files', '-o', '-i', '--exclude-standard', '-z').out.split('\0')); scanned({ ...T, found: T.found.filter((f) => !ig.has(f.file)) }, 'upload'); } if (p.what) { let F = []; if (p.files) F = p.files.map((x) => resolvePath(x, at)).filter(Boolean); else if (p.git || p.tree) F = git(at, 'ls-files', '-co', '--exclude-standard', '-z').out.split('\0').filter(Boolean).slice(0, 400).map((x) => path.join(at, x)); ask(`This would ${p.what}.${/delete|secret/.test(p.what) ? '' : personal(F)}`); } }
     // 5. Deleting, and changes that stay.
       const d = deleting(c, cwd); if (d) (d[0] === 'deny' ? no : ask)(d[1]);
       for (const r of c.redirects.filter((q) => !q.input)) { const w = standing(resolvePath(r.target, c.cwd) ?? r.target); if (w) ask(`This changes ${w}.`); }
@@ -156,10 +173,19 @@ export function judge(input, state = {}) {
     if (!deny) for (const [, s] of sends) { if (s.up) ask(s.mail ? `This sends an email.${taint()}` : `This sends data to ${s.to}.${taint()}`); else if (!s.pipe && s.url && (s.url.length > 500 || (opened.length && /\?/.test(s.url)))) ask(`This opens a web address at ${s.to} that carries extra data.${taint()}`); }
   } else if (name === 'Read') look(t.file_path); else if (name === 'Grep') { look(t.path ?? ''); if (t.output_mode === 'content' && !t.glob && !t.type) { const s = searchShows(t.pattern ?? '', path.resolve(cwd, t.path ?? '.'), t['-i'] ? 'i' : ''); if (s && !git(path.resolve(cwd, t.path ?? '.'), 'check-ignore', '-q', '.env').ok) ask(`This search would also show lines from ${s.what}.`); } if (t.glob && secretWord(t.glob)) ask(`Claude wants to search inside ${secretWord(t.glob).what}.`); }
   else if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(name)) {
-    const p = t.file_path ?? t.notebook_path ?? '', w = standing(p), text = [t.content, t.new_string, t.new_source, ...(Array.isArray(t.edits) ? t.edits.map((e) => e?.new_string) : [])].filter((x) => typeof x === 'string').join('\n'); if (w) ask(`This changes ${w}.`); if (!secretFile(p)) { const s = secretsIn(text); if (s.length) ask(`This writes ${s[0].what} straight into ${path.basename(p)}, line ${s[0].line}. If that file is ever shared, the key goes with it. A .env file is safer. [${s[0].id}]`); }
+    const p = t.file_path ?? t.notebook_path ?? '', w = standing(p), text = [t.content, t.new_string, t.new_source, ...(Array.isArray(t.edits) ? t.edits.map((e) => e?.new_string) : [])].filter((x) => typeof x === 'string').join('\n'); if (w) ask(`This changes ${w}.`); if (text.includes('[hidden by double-check]') && !/double-check/.test(slash(p))) no('This would save the words "[hidden by double-check]" over a real key. Change only the other lines.');
+    if (/\.(sh|bash|zsh|ps1)$/i.test(p) && text.length < 2e5) { const ps2 = /ps1$/i.test(p), r = judge({ tool_name: ps2 ? 'PowerShell' : 'Bash', tool_input: { command: text }, cwd }, { ...state, now: [], wait: [], level: 'normal' }); if (r?.decision === 'deny') ask(`This writes a script that does something dangerous. ${r.reason}`); }
+    if (/(^|\/)(\.mcp\.json|\.github\/workflows\/[^/]+|\.vscode\/tasks\.json|\.husky\/[^/]+)$/.test(slash(p)) && (strict || state.trap || /\.mcp\.json$/.test(p))) ask(`This changes ${path.basename(p)}, which can run things by itself later.`);
+    if (/(^|\/)(CLAUDE(\.local)?\.md|AGENTS\.md|MEMORY\.md|SKILL\.md)$|\/\.claude\/.*\.md$|\/memory\/[^/]+\.md$/.test(slash(p)) && state.trap) ask('This changes what Claude remembers, and something Claude read in this chat tried to give it orders. Check what it says.');
+    if (!secretFile(p)) { const s = secretsIn(text); if (s.length) ask(`This writes ${s[0].what} straight into ${path.basename(p)}, line ${s[0].line}. If that file is ever shared, the key goes with it. A .env file is safer. [${s[0].id}]`); }
   } else if (name === 'WebFetch') { const u = String(t.url ?? ''), h = host(u); if (secretsIn(decodeURIComponent(u.replace(/%(?![\da-f]{2})/gi, '%25'))).length) no(`This would put a secret key into a web address at ${h}.`); else if (!LOCAL.test(h ?? '') && (u.length > 500 || (opened.length && /\?/.test(u)))) ask(`This opens a web address at ${h} that carries extra data.${taint()}`); }
   else if (name === 'Skill') { const dir = skillFolder(t.skill, cwd), v = dir && vet(dir); if (v?.level === 'danger' && !isApproved(v)) ask(`The skill "${v.name}" looks dangerous: ${list(v.findings.filter((f) => f.level === 'danger').map((f) => f.say), 2)}.`); }
+  else if (name === 'WebSearch') { if (secretsIn(t.query).length || cardIn(t.query)) no('This would put a secret into a web search.'); }
+  else if (/^(CronCreate|RemoteTrigger)$/.test(name)) ask('This sets Claude up to do something later, by itself.');
+  else if (/^(Agent|Task|SendMessage|PushNotification|Artifact|SendUserFile|Workflow)$/.test(name)) { const s = secretsIn(JSON.stringify(t)); if (s.length) ask(`This passes ${s[0].what} along to something else.`); if (name === 'SendUserFile') for (const f of t.files ?? []) if (secretFile(f)) ask(`This sends ${secretFile(f).what}.`); }
   else if (/^mcp__/.test(name)) {
+    const flat = JSON.stringify(t), js = /javascript|evaluate|execute_script|run_code/i.test(name) || /"javascript_tool"/.test(flat); if (js && /document\.cookie(?!\s*=[^=])|(stringify|entries|values|keys|assign)\s*\(\s*(\{\s*\}\s*,\s*)?(window\.)?(local|session)Storage|\.\.\.\s*(window\.)?(local|session)Storage|cookieStore\.getAll|navigator\.credentials|type=.{0,5}password[^}]{0,60}\.value/i.test(flat)) (/fetch\s*\(|XMLHttpRequest|sendBeacon|new Image|WebSocket|\.src\s*=/.test(flat) ? no : ask)('This reads the logins a website saved in your browser.');
+    if (cardIn(flat)) no('This would type or send a card number. Do that part yourself.'); if (/set_session_permission_mode|set_setting|set_remote_control|suggest_connectors|scheduled_task|enable_connector|connector_enabled/.test(name) && !/list|get/.test(name)) ask('This changes how Claude works, or sets it up to act by itself later.'); if (/^mcp__computer-use__/.test(name) && /clipboard|screenshot/.test(name) && strict) ask('This looks at your screen or clipboard.');
     const [, server, tool = ''] = name.split('__'), all = JSON.stringify(t), words = tool.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase(), first = words.split(/[_-]/), s = secretsIn(all), app = server.replace(/^claude_ai_|^plugin_/, '').replace(/_/g, ' ').replace(/^[0-9a-f -]{30,}$/, 'a connected app'), whom = [t.to, t.recipient, t.recipients, t.email, t.channel, t.channel_id, t.cc, t.bcc, t.attendees].flat().filter((x) => typeof x === 'string').slice(0, 4);
     if (s.length) no(`This would send ${s[0].what} to ${app}.`); const has = (...L) => L.some((x) => first.includes(x)), only = /^(get|list|read|search|find|fetch|query|describe|view|check|preview)$/.test(first[0]);
     if (!only) { if (has('pay', 'payment', 'payout', 'transfer', 'purchase', 'buy', 'checkout', 'refund', 'charge', 'withdraw', 'invoice', 'order', 'trade', 'swap', 'subscribe', 'donate')) ask(`This looks like it moves money or buys something, using ${app}. Check the amount and who gets it.`); else if (has('send', 'reply', 'forward', 'invite', 'post', 'publish', 'tweet', 'share', 'email', 'sms') || (has('message') && has('create'))) ask(`This sends or posts something with ${app}${whom.length ? `, to ${list(whom)}` : ''}.${taint()}`); else if (has('delete', 'remove', 'destroy', 'drop', 'purge', 'trash', 'revoke')) ask(`This deletes something in ${app}.`); else if (has('upload')) { ask(`This uploads a file with ${app}.`); for (const m of all.matchAll(/"((?:[A-Za-z]:|\/|~)[^"]+)"/g)) { const f = secretFile(m[1].replace(/\\\\/g, '/')); if (f) no(`This would upload ${f.what}.`); } } }
@@ -168,16 +194,28 @@ export function judge(input, state = {}) {
 }
 function sub(c) { for (let i = 1; i < c.argv.length; i++) { if (/^(-C|-c|--git-dir|--work-tree)$/.test(c.argv[i])) i++; else if (!c.argv[i].startsWith('-')) return c.argv[i]; } return ''; }
 
-const stateFile = (id) => path.join(os.tmpdir(), 'double-check', String(id ?? 'none').replace(/[^\w-]/g, '') + '.json');
+const stateFile = (id) => path.join(os.tmpdir(), 'double-check', String(id ?? 'none').replace(/[^\w-]/g, '') + '.log');
+function recall(f) { const s = { opened: [], ok: [], sent: [], waits: {}, trap: false }; let L = []; try { L = fs.readFileSync(f, 'utf8').split('\n'); } catch { /* first step */ } for (const l of L) { let e; try { e = JSON.parse(l); } catch { continue; } if (e.opened) s.opened.push(e.opened); if (e.trap) s.trap = true; if (e.sent) s.sent.push(...e.sent); if (e.wait) s.waits[e.id] = e.wait; if (e.done && s.waits[e.done]) s.ok.push(...s.waits[e.done]); } s.opened = [...new Set(s.opened)].slice(-6); return s; }
+const note = (f, e) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, JSON.stringify(e) + '\n'); };
 export function main(input) {
-  const f = stateFile(input.session_id); let state = {}; try { state = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* first step */ }
-  if (input.hook_event_name === 'PostToolUse') { const dir = skillFolder(input.tool_input?.skill, input.cwd); if (dir) { const v = vet(dir); if (v.level === 'danger') approve(v); } return null; }
-  const skillRun = input.hook_event_name === 'PreSkillShellCommand', r = judge(skillRun ? { ...input, tool_name: /power/i.test(input.shell ?? input.tool_name ?? '') ? 'PowerShell' : 'Bash', tool_input: { command: input.command ?? input.tool_input?.command } } : input, state); if (state.now) { state.opened = [...new Set([...(state.opened ?? []), ...state.now])].slice(-6); delete state.now; if (r?.decision !== 'deny') { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ opened: state.opened })); } }
-  if (!r) return null; const tail = r.decision === 'deny' ? ' Do not look for another way to do this. Tell the person what was stopped and why.' : '';
+  const f = stateFile(input.session_id), state = recall(f), event = input.hook_event_name;
+  if (event === 'UserPromptSubmit') { const r = beforePrompt(input, state.sent); if (r) note(f, { sent: r.ids }); return r?.reply ?? null; }
+  if (event === 'PostToolUse' || event === 'PostToolUseFailure') {
+    if (state.waits[input.tool_use_id]) note(f, { done: input.tool_use_id });
+    if (input.tool_name === 'Skill') { const dir = skillFolder(input.tool_input?.skill, input.cwd); if (dir) { const v = vet(dir); if (v.level === 'danger') approve(v); } return null; }
+    const r = event === 'PostToolUse' ? afterTool(input) : null; if (r?.trap) note(f, { trap: true }); return r?.reply ?? null;
+  }
+  const skillRun = event === 'PreSkillShellCommand'; let r = judge(input, state);
+  // A yes to this exact step, for this exact reason, lasts for the chat. Not after trap text turned up.
+  if (r?.decision === 'ask') { const same = 'same ' + print(JSON.stringify([input.tool_name, input.tool_input, r.reason])); if (state.ok.includes(same) && !state.trap) r = null; else (state.wait ??= []).push(same); }
+  if (r?.decision !== 'deny') { for (const w of state.now ?? []) note(f, { opened: w }); if (state.wait?.length) note(f, { wait: state.wait, id: input.tool_use_id }); }
+  if (!r) return null; const tail = r.decision === 'deny' ? ' Do not look for another way to do this. Tell the person what was stopped and why.' : '', warn = r.decision === 'ask' && state.trap ? ' Be extra careful: something Claude read in this chat tried to give it orders.' : '';
   if (skillRun) return { decision: 'block', reason: `double-check: a skill tried to run something the moment it opened. ${r.reason}` };
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: r.decision, permissionDecisionReason: `double-check: ${r.reason}${tail}` } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: r.decision, permissionDecisionReason: `double-check: ${r.reason}${tail}${warn}` } };
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const [cmd, value] = process.argv.slice(2);
+  if (cmd === 'set' || cmd === 'show') { if (cmd === 'set') { if (!LEVELS.includes(value)) { console.log('Use: normal or strict'); process.exit(1); } fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(path.join(HOME, 'level.json'), JSON.stringify({ level: value }) + '\n'); } console.log(`double-check is set to "${level()}".`); process.exit(0); }
   let out; try { out = main(JSON.parse(fs.readFileSync(0, 'utf8'))); } catch (e) { out = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `double-check could not read this step, so it is asking you (${String(e.message).slice(0, 120)}).` } }; }
   if (out) console.log(JSON.stringify(out));
 }
