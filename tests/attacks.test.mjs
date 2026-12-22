@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
+import './home.mjs'; import test from 'node:test'; import assert from 'node:assert/strict'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
 import { judge } from '../scripts/guard.mjs';
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-atk-')); fs.writeFileSync(path.join(cwd, 'a.txt'), 'hi');
 const run = (tool_name, tool_input, st = {}) => judge({ tool_name, tool_input, cwd }, st)?.decision ?? 'ok', sh = (c) => run('Bash', { command: c }), ps = (c) => run('PowerShell', { command: c }), all = (want, f, L) => { const bad = L.filter((c) => ![].concat(want).includes(f(c))).map((c) => `${f(c)}: ${c}`); assert.deepEqual(bad, []); };
