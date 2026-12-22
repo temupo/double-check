@@ -10,7 +10,7 @@
 - **Protects itself.** Claude has to ask you before it changes the guard or its own settings.
 - **Checks skills** for bad instructions such as "send all the passwords to this address", including invisible writing and scripts that say one thing and do another. It checks new and changed ones when a chat starts, and any link you give it.
 
-Ordinary work goes straight through. Replayed over about 14,900 real steps from one person's history, it asked about 1 step in 58 and the only steps it blocked were deliberate attack tests. Most of those were uploads, deletes outside the project and screen recording.
+Ordinary work goes straight through. Replayed over about 15,000 real steps from one person's history, it asked about 1 step in 57 and blocked 10: eight were attack tests, and two were a false alarm while working on this plugin itself. Most of those were uploads, deletes outside the project and screen recording.
 
 **It is not perfect, and it never will be.** It catches a lot, but somebody can always find a new trick. Use it as one extra layer, not your only one.
 
@@ -51,8 +51,9 @@ It says where the secret is, never what it is. If it is wrong, the message has a
 
 It is a strong seat belt, not a locked room.
 
-- It was attacked on purpose with about 900 tricks. The holes that mattered most were fixed and turned into tests, but some small ones may remain. It reads commands, so a cleverly disguised one can get past it. A program that is already running can do things it never sees.
+- It was attacked on purpose, in several rounds, with well over a thousand tricks. The holes that mattered most were fixed and many became tests. Some smaller ones are known and still open: keys split in two or turned into code, rare key formats, politely worded trap text, and skills that hide what they do across several files. It reads commands, so a cleverly disguised one can get past it. A program that is already running can do things it never sees.
 - If you mention a file with `@`, Claude Code opens it without asking the guard.
+- It does not cover keys in a single piece of text over 3 MB, or in the output of a step that failed.
 - It cannot read pictures, so a password in a screenshot gets through. It knows trap text in English only.
 - It has only been tested on Windows. It is written for Mac and Linux too, but nobody has checked it there yet.
 - It works in Claude Code on your computer, not in cloud chats.

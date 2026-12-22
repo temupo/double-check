@@ -84,7 +84,8 @@ function lex(src, ps) {
         else s += src[j];
       }
       push(s + lit, false, true); i = e;
-    } else if (c === '$' && n === '(') { const e = closeOf(src, i + 1, ps); push(src.slice(i, e + 1), false, true); i = e; }
+    } else if (c === '$' && n === '{') { let d = 0, e = i + 1; for (; e < src.length && src[e] !== '\n'; e++) { if (src[e] === '{') d++; else if (src[e] === '}' && !--d) break; } push(src.slice(i, e + 1), false, true); i = e; }
+    else if (c === '$' && n === '(') { const e = closeOf(src, i + 1, ps); push(src.slice(i, e + 1), false, true); i = e; }
     else if (!ps && c === '`') { const e = src.indexOf('`', i + 1), k = e < 0 ? src.length : e; push('$(' + src.slice(i + 1, k) + ')', false, true); i = k; }
     else if (c === '#' && !parts) { while (i + 1 < src.length && src[i + 1] !== '\n') i++; }
     else if (c === '>') {
@@ -138,15 +139,15 @@ function expand(text, vars, ps, cwd) {
     if (/^(env:)?localappdata$/i.test(k)) return path.join(os.homedir(), 'AppData', 'Local');
     if (k === '_') return undefined;
     // Other settings only when they are plainly a folder, so a key is never copied into a message.
-    const v = process.env[k.replace(/^env:/i, '')]; if (v && /^([a-z]:[\\/]|\/)[^;:]*$/i.test(v) && !/token|secret|key|pass/i.test(k)) return v;
+    const v = process.env[k.replace(/^env:/i, '')]; if (v && /^([a-z]:([\\/]|$)|\/)[^;:]*$/i.test(v) && !/token|secret|key|pass/i.test(k)) return v;
     return undefined;
   };
   // Leave anything inside $( ) alone: it is read as a command of its own.
   let out = '', i = 0;
   while (i < text.length) {
-    if (text[i] === '$' && text[i + 1] === '(') { const e = closeOf(text, i + 1, ps), t = text.slice(i, e + 1); out += /^\$\(\s*(pwd|get-location)\s*\)$/i.test(t) ? cwd : t; i = e + 1; continue; }
-    const m = text[i] === '$' && /^\$(?:\{([\w:]+)(?::?[-+?][^}]*)?\}|((?:env:|global:|script:)?\w+))/i.exec(text.slice(i, i + 200));
-    if (m) { out += get((m[1] ?? m[2]).replace(/^(global|script):/i, '')) ?? m[0]; i += m[0].length; } else { const e = text.indexOf('$', i + 1); out += text.slice(i, e < 0 ? undefined : e); i = e < 0 ? text.length : e; }
+    if (text[i] === '$' && text[i + 1] === '(') { const e = closeOf(text, i + 1, ps), t = text.slice(i, e + 1); out += /^\$\(\s*(pwd|get-location)\s*\)$/i.test(t) ? cwd : /^\$\(\s*mktemp\b[^;|&$]*\)$/.test(t) ? path.join(os.tmpdir(), 'mktemp-new', 'x') : t; i = e + 1; continue; }
+    const m = text[i] === '$' && /^\$(?:\{((?:(?:env|global|script):)?\w+)((?::?[-+?=]|[%#/^,:@])(?:[^{}]|\{[^{}]*\})*)?\}|((?:env:|global:|script:)?\w+))/i.exec(text.slice(i, i + 400));
+    if (m) { const v = get((m[1] ?? m[3]).replace(/^(global|script):/i, '')), d = /^:?[-=]([\s\S]*)$/.exec(m[2] ?? '')?.[1]; out += v ?? (d !== undefined ? expand(d, vars, ps, cwd) : m[0]); i += m[0].length; } else { const e = text.indexOf('$', i + 1); out += text.slice(i, e < 0 ? undefined : e); i = e < 0 ? text.length : e; }
   }
   return out;
 }
@@ -158,17 +159,17 @@ export function braces(s, room = 64) {
 }
 /** Turns simple PowerShell path and text joining into plain text first. */
 function tidyPs(s) {
-  const A = `("[^"\\n]*"|'[^'\\n]*'|[^\\s()'";|]+)`, bare = (x) => x.replace(/^["']|["']$/g, ''), join = new RegExp(`(\\()?[ \\t]*\\bjoin-path[ \\t]+(?:-path[ \\t]+)?${A}[ \\t]+(?:-childpath[ \\t]+)?${A}([ \\t]*\\))?`, 'gi');
-  for (let i = 0; i < 4 && /join-path/i.test(s); i++) s = s.replace(join, (m, o, a, b, z) => (o && !z ? '(' : ' ') + `"${bare(a)}\\${bare(b)}"` + (z && !o ? ')' : ''));
+  const A = `("[^"\\n]*"|'[^'\\n]*'|[^\\s()'";|]+)`, bare = (x) => x.replace(/^["']|["']$/g, ''), join = new RegExp(`(\\()?[ \\t]*\\bjoin-path[ \\t]+(?:-path[ \\t]+)?${A}[ \\t]+(?:-childpath[ \\t]+)?${A}(?:[ \\t]+("[^"\\n]*"|'[^'\\n]*'))?([ \\t]*\\))?`, 'gi');
+  for (let i = 0; i < 4 && /join-path/i.test(s); i++) s = s.replace(join, (m, o, a, b, c3, z) => (o && !z ? '(' : ' ') + `"${bare(a)}\\${bare(b)}${c3 ? '\\' + bare(c3) : ''}"` + (z && !o ? ')' : ''));
   const spots = { mydocuments: 'Documents', desktop: 'Desktop', desktopdirectory: 'Desktop', userprofile: '', applicationdata: 'AppData/Roaming', localapplicationdata: 'AppData/Local', startup: 'AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup' };
   s = s.replace(/\(?\[(?:System\.)?Environment\]::GetFolderPath\(\s*['"](\w+)['"]\s*\)\)?/gi, (m, k) => (k.toLowerCase() in spots ? '"' + path.join(os.homedir(), spots[k.toLowerCase()]) + '"' : m));
-  for (let i = 0; i < 4 && /join-path/i.test(s); i++) s = s.replace(join, (m, o, a, b, z) => (o && !z ? '(' : ' ') + `"${bare(a)}\\${bare(b)}"` + (z && !o ? ')' : ''));
+  for (let i = 0; i < 4 && /join-path/i.test(s); i++) s = s.replace(join, (m, o, a, b, c3, z) => (o && !z ? '(' : ' ') + `"${bare(a)}\\${bare(b)}${c3 ? '\\' + bare(c3) : ''}"` + (z && !o ? ')' : ''));
   for (let i = 0; i < 12; i++) { const t = s.replace(/'([^'"\n]{0,200})'[ \t]{0,9}\+[ \t]{0,9}'([^'"\n]{0,200})'/g, "'$1$2'").replace(/"([^'"\n]{0,200})"[ \t]{0,9}\+[ \t]{0,9}"([^'"\n]{0,200})"/g, '"$1$2"'); if (t === s) break; s = t; }
   s = s.replace(/\([ \t]{0,9}('[^'\n]{0,200}'|"[^"\n]{0,200}")[ \t]{0,9}\)/g, ' $1 ');
   return s.replace(/(^|[\s;|{(])[&.][ \t]{0,9}(['"])([\w-]+)\2/g, '$1 $3');
 }
 
-const SKIP = /^(sudo|doas|command|builtin|exec|time|timeout|nohup|env|nice|ionice|stdbuf|setsid|unbuffer|busybox|then|do|else|elif|if|while|until|!|try|finally|catch|return)$/i;
+const SKIP = /^(sudo|doas|command|builtin|exec|time|timeout|nohup|env|nice|ionice|stdbuf|setsid|unbuffer|busybox|gtimeout|caffeinate|xvfb-run|strace|ltrace|chrt|taskset|coproc|then|do|else|elif|if|while|until|!|try|finally|catch|return)$/i;
 
 /** Turn a command string into [{ argv, redirects, bodies, live, cwd, sep, background }]. */
 export function parseCommands(command, { ps = false, cwd = process.cwd() } = {}) {
@@ -221,7 +222,8 @@ export function parseCommands(command, { ps = false, cwd = process.cwd() } = {})
     while (argv.length && (SKIP.test(argv[0]) || (ps && argv[0] === '.' && argv[1] && !/[\\/]|\.\w+$/.test(argv[1])))) {
       const was = argv.shift(); if (/^env$/i.test(was) && !argv.length) { argv = ['env']; break; }
       if (/^env$/i.test(was) && /^-S$|^--split-string/.test(argv[0] ?? '')) { argv = ['eval', ...argv.slice(1)]; break; }
-      if (/^(sudo|env|nice|ionice|stdbuf|setsid|doas|timeout|time|command|exec)$/i.test(was)) while (/^(-|\d+[smhd]?$|[A-Za-z_]\w*=)/.test(argv[0] ?? '')) { const a = argv.shift(); if (/=/.test(a) && !a.startsWith('-')) extra.push(a); if (/^-(u|g|n|k|C)$/.test(a) && /^sudo$/i.test(was) && a !== '-n' && a !== '-k') argv.shift(); }
+      const takes = { sudo: /^-[ugChprtUDRT]$|^--(user|group|chdir|host|prompt)$/, doas: /^-[uC]$/, env: /^-[uC]$|^--(unset|chdir)$/, timeout: /^-[sk]$|^--(signal|kill-after)$/, gtimeout: /^-[sk]$|^--(signal|kill-after)$/, nice: /^-n$|^--adjustment$/, ionice: /^-[cnp]$|^--class(data)?$/, stdbuf: /^-[ioe]$/, exec: /^-a$/, 'xvfb-run': /^-[nefsw]$|^--(server-num|server-args|error-file|auth-file)$/, strace: /^-[eopsuE]$/, ltrace: /^-[eopsu]$/, taskset: /^-[cp]$/, chrt: /^-[pTPD]$/ }[was.toLowerCase()];
+      if (takes || /^(setsid|time|command|unbuffer|caffeinate|busybox)$/i.test(was)) while (/^(-|\d+(\.\d+)?[smhd]?$|[A-Za-z_]\w*=)/.test(argv[0] ?? '')) { const a = argv.shift(); if (/=/.test(a) && !a.startsWith('-')) extra.push(a); if (takes?.test(a)) argv.shift(); }
       while (!ps && /^[A-Za-z_]\w*=/.test(argv[0] ?? '')) extra.push(argv.shift());
     }
     if (!argv.length && !redirects.length && !used.length) continue;
@@ -242,12 +244,13 @@ export function parseCommands(command, { ps = false, cwd = process.cwd() } = {})
 
 /** Absolute path, or null when the text holds something we cannot work out. */
 export function resolvePath(p, cwd) {
+  if (typeof p === 'string') p = p.replace(/^%(userprofile|homedrive%%homepath|homepath|appdata|localappdata|temp|tmp|systemdrive)%/i, (m, k) => ({ userprofile: os.homedir(), appdata: path.join(os.homedir(), 'AppData', 'Roaming'), localappdata: path.join(os.homedir(), 'AppData', 'Local'), temp: os.tmpdir(), tmp: os.tmpdir(), systemdrive: path.parse(os.homedir()).root })[k.toLowerCase()] ?? os.homedir());
   if (typeof p !== 'string' || !p || p.length > 4000 || /[$*?\0'"<>|\n]|%\w+%|^[a-z][a-z\d+.-]+:\/\//i.test(p)) return null;
   if (/^HK(CU|LM|CR|U|CC):/i.test(p) || /^(env|function|variable|cert):/i.test(p)) return null;
   if (p === '~' || /^~[\\/]/.test(p)) p = path.join(os.homedir(), p.slice(1));
   if (WIN) {
     if (/^\/tmp(\/|$)/.test(p)) p = path.join(os.tmpdir(), p.slice(4));
-    else p = p.replace(/^\/([a-z])(?=\/|$)/i, (_, d) => d.toUpperCase() + ':/');
+    else p = p.replace(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?=\/|$)/i, (_, d) => d.toUpperCase() + ':/');
   }
   return path.resolve(cwd || process.cwd(), p);
 }
