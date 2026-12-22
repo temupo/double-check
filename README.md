@@ -22,7 +22,7 @@ You need [Node.js](https://nodejs.org) 18 or newer, and a recent Claude Code (2.
 ## Check a skill before you install it
 
 ```
-/double-check:double-check https://github.com/someone/some-skill
+/double-check:scan https://github.com/someone/some-skill
 ```
 
 Or ask "is this skill safe?" With nothing after it, it checks everything you have installed. It reads the files and runs none of them.

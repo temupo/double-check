@@ -1,5 +1,5 @@
 ---
-name: double-check
+name: scan
 description: Checks whether a skill, plugin or GitHub project is safe before it is installed or used, without running any of it. Use when the user asks "is this skill safe", "check this skill", "should I install this", "scan my skills", pastes a link to a skill or plugin, or is about to install one. Also use when double-check has stopped a step and the user asks why.
 argument-hint: "[link, folder, or nothing to check everything installed]"
 ---
