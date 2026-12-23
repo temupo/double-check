@@ -10,7 +10,9 @@
 - **Protects itself.** Claude has to ask you before it changes the guard or its own settings.
 - **Checks skills** for bad instructions such as "send all the passwords to this address", including invisible writing and scripts that say one thing and do another. It checks new and changed ones when a chat starts, and any link you give it.
 
-Ordinary work goes straight through. Replayed over about 15,000 real steps from one person's history, it asked about 1 step in 57, mostly for uploads, deletes outside the project and screen recording. It blocked 10: eight were attack tests, and two were a false alarm while working on this plugin itself.
+**One yes is enough** for small repeats in the same chat: deleting or replacing the same file or folder outside the project, taking a picture of the screen, or uploading project files to the same website. Posting, paying, sending, installing and changing settings ask every time. If Claude reads trap text, everything asks again.
+
+Ordinary work goes straight through. Replayed over about 15,000 real steps from one person's history, it asked about 1 step in 138, mostly for uploads, publishing and deletes outside the project. It blocked 10: eight were attack tests, and two were a false alarm while working on this plugin itself.
 
 **It is not perfect, and it never will be.** It catches a lot, but somebody can always find a new trick. Use it as one extra layer, not your only one.
 
